@@ -33,6 +33,12 @@ from src.slack.formatters import (
     format_error_message,
     format_thinking_message,
 )
+from src.observability.metrics import (
+    OPENAI_TOKENS_TOTAL,
+    QUERIES_TOTAL,
+    QUERY_DURATION,
+    RETRIEVAL_CHUNKS,
+)
 from src.slack.middleware import is_rate_limited
 from src.slack_app import slack_app
 
@@ -131,6 +137,12 @@ async def handle_mention(event: dict, say: callable, client: object) -> None:
             blocks=formatted.blocks,
         )
 
+        # Record Prometheus metrics
+        QUERIES_TOTAL.labels(status="success").inc()
+        QUERY_DURATION.observe(elapsed)
+        RETRIEVAL_CHUNKS.observe(len(result.sources))
+        OPENAI_TOKENS_TOTAL.labels(model=result.model_used).inc(result.total_tokens)
+
         logger.info(
             "query_answered",
             user_id=user_id,
@@ -140,6 +152,7 @@ async def handle_mention(event: dict, say: callable, client: object) -> None:
         )
 
     except Exception as e:
+        QUERIES_TOTAL.labels(status="error").inc()
         logger.error("query_failed", user_id=user_id, error=str(e), exc_info=True)
         # Update thinking message with error — user always gets a response
         await client.chat_update(  # type: ignore[union-attr]

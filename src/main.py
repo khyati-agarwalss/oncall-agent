@@ -28,6 +28,7 @@ import structlog
 from src.api.router import router as api_router
 from src.config import settings
 from src.observability.logging import setup_logging
+from src.observability.metrics import create_metrics_app
 
 # Import handlers module to register @slack_app.event() listeners.
 # This import has a side effect: the decorators in handlers.py run,
@@ -71,6 +72,10 @@ app = FastAPI(
 
 # Register REST API routes (/api/ingest, /api/search, /health)
 app.include_router(api_router)
+
+# Prometheus metrics endpoint — scraped by monitoring systems
+# GET http://localhost:8000/metrics
+app.mount("/metrics", create_metrics_app())
 
 # Production Events API route — only used when SLACK_SOCKET_MODE=false.
 # Slack sends event payloads here as HTTP POST requests.

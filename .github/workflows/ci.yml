@@ -1,0 +1,97 @@
+# CI pipeline — runs on every push and pull request.
+#
+# Three jobs run in parallel:
+#   1. lint — ruff (fast Python linter + formatter check)
+#   2. typecheck — mypy strict mode
+#   3. test — pytest with PostgreSQL + Redis service containers
+#
+# WHY PARALLEL JOBS:
+# Lint takes ~5s, typecheck ~15s, tests ~30s. Running them in parallel
+# means CI completes in ~30s instead of ~50s. Fast CI = more commits.
+
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install ruff
+      - name: Lint
+        run: ruff check src/ tests/
+      - name: Format check
+        run: ruff format --check src/ tests/
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install .[dev]
+      - name: Type check
+        run: mypy src/ --ignore-missing-imports
+
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: oncall_test
+          POSTGRES_USER: oncall
+          POSTGRES_PASSWORD: oncall
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://oncall:oncall@localhost:5432/oncall_test
+      REDIS_URL: redis://localhost:6379/0
+      OPENAI_API_KEY: sk-test-fake-key
+      PINECONE_API_KEY: test-fake-key
+      SLACK_BOT_TOKEN: xoxb-test-fake-token
+      SLACK_APP_TOKEN: xapp-test-fake-token
+      SLACK_SIGNING_SECRET: test-fake-secret
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install .[dev]
+      - name: Run tests
+        run: pytest tests/ -v --cov=src --cov-report=xml --cov-report=term-missing
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        if: always()
+        with:
+          files: coverage.xml
+          fail_ci_if_error: false

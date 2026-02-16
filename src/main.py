@@ -2,29 +2,54 @@
 FastAPI application factory.
 
 The `lifespan` context manager handles startup/shutdown:
-- Startup: connect to DB, start Slack socket, etc.
+- Startup: connect Slack (Socket Mode or Events API), register handlers
 - Shutdown: close connections gracefully
 
-The /health endpoint is used by Docker healthchecks and load balancers
-to verify the app is running.
+TWO SLACK MODES (configured via SLACK_SOCKET_MODE env var):
+
+1. Socket Mode (SLACK_SOCKET_MODE=true) — for local development
+   - Connects to Slack via WebSocket
+   - No public URL or ngrok needed
+   - Requires SLACK_APP_TOKEN (xapp-...)
+
+2. Events API (SLACK_SOCKET_MODE=false) — for production
+   - Slack sends HTTP POST to /slack/events
+   - Requires a public URL and SLACK_SIGNING_SECRET
+   - We mount the Bolt handler as a FastAPI route
 """
 
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 from src.api.router import router as api_router
 from src.config import settings
+
+# Import handlers module to register @slack_app.event() listeners.
+# This import has a side effect: the decorators in handlers.py run,
+# which tells slack_app "when you see an app_mention event, call handle_mention()".
+import src.slack.handlers  # noqa: F401
+from src.slack_app import slack_app
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # === STARTUP ===
-    # We'll add DB pool init, Slack socket, etc. in later phases
+    handler = None
+
+    if settings.SLACK_SOCKET_MODE:
+        # Socket Mode: connect via WebSocket (no public URL needed)
+        from slack_bolt.adapter.socket_mode.async_handler import AsyncSocketModeHandler
+
+        handler = AsyncSocketModeHandler(slack_app, settings.SLACK_APP_TOKEN)
+        await handler.connect_async()
+
     yield
+
     # === SHUTDOWN ===
-    # We'll add graceful cleanup here later
+    if handler:
+        await handler.close_async()
 
 
 app = FastAPI(
@@ -33,8 +58,20 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Register API routes
+# Register REST API routes (/api/ingest, /api/search, /health)
 app.include_router(api_router)
+
+# Production Events API route — only used when SLACK_SOCKET_MODE=false.
+# Slack sends event payloads here as HTTP POST requests.
+if not settings.SLACK_SOCKET_MODE:
+    from slack_bolt.adapter.fastapi.async_handler import AsyncSlackRequestHandler
+
+    _slack_handler = AsyncSlackRequestHandler(slack_app)
+
+    @app.post("/slack/events")
+    async def slack_events(req: Request):  # type: ignore[no-untyped-def]
+        """Receive Slack events via HTTP (production mode)."""
+        return await _slack_handler.handle(req)
 
 
 @app.get("/health")

@@ -24,6 +24,8 @@ in main.py during startup.
 import re
 import time
 
+import structlog
+
 from src.db.session import async_session
 from src.slack.formatters import (
     SourceCitation,
@@ -31,7 +33,10 @@ from src.slack.formatters import (
     format_error_message,
     format_thinking_message,
 )
+from src.slack.middleware import is_rate_limited
 from src.slack_app import slack_app
+
+logger = structlog.get_logger()
 
 
 def _strip_mention(text: str) -> str:
@@ -60,6 +65,12 @@ async def handle_mention(event: dict, say: callable, client: object) -> None:
     thread_ts = event.get("thread_ts", event["ts"])
     user_id = event["user"]
     start_time = time.monotonic()
+
+    # Rate limit: ignore rapid duplicate mentions from the same user
+    if is_rate_limited(user_id):
+        return
+
+    logger.info("query_received", user_id=user_id, channel=channel, question=question[:100])
 
     if not question:
         await say(
@@ -120,8 +131,17 @@ async def handle_mention(event: dict, say: callable, client: object) -> None:
             blocks=formatted.blocks,
         )
 
+        logger.info(
+            "query_answered",
+            user_id=user_id,
+            latency_seconds=round(elapsed, 2),
+            chunks_retrieved=len(result.sources),
+            total_tokens=result.total_tokens,
+        )
+
     except Exception as e:
-        # Step 3 (error path): Update thinking message with error
+        logger.error("query_failed", user_id=user_id, error=str(e), exc_info=True)
+        # Update thinking message with error — user always gets a response
         await client.chat_update(  # type: ignore[union-attr]
             channel=channel,
             ts=thinking["ts"],

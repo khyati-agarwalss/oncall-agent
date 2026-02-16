@@ -23,8 +23,11 @@ from typing import AsyncGenerator
 
 from fastapi import FastAPI, Request
 
+import structlog
+
 from src.api.router import router as api_router
 from src.config import settings
+from src.observability.logging import setup_logging
 
 # Import handlers module to register @slack_app.event() listeners.
 # This import has a side effect: the decorators in handlers.py run,
@@ -32,10 +35,15 @@ from src.config import settings
 import src.slack.handlers  # noqa: F401
 from src.slack_app import slack_app
 
+logger = structlog.get_logger()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # === STARTUP ===
+    setup_logging(debug=settings.DEBUG)
+    logger.info("app_starting", debug=settings.DEBUG, socket_mode=settings.SLACK_SOCKET_MODE)
+
     handler = None
 
     if settings.SLACK_SOCKET_MODE:
@@ -44,12 +52,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
         handler = AsyncSocketModeHandler(slack_app, settings.SLACK_APP_TOKEN)
         await handler.connect_async()
+        logger.info("slack_connected", mode="socket_mode")
 
+    logger.info("app_started")
     yield
 
     # === SHUTDOWN ===
     if handler:
         await handler.close_async()
+    logger.info("app_stopped")
 
 
 app = FastAPI(

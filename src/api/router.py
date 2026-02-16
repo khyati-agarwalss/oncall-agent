@@ -18,6 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.session import get_session
 from src.ingestion.service import ingest_directory, ingest_file
 from src.retrieval import service as retrieval_service
+from src.tasks.worker import _parse_redis_url
+from src.config import settings
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -29,21 +31,46 @@ class IngestRequest(BaseModel):
 
 class IngestResponse(BaseModel):
     """Response from the ingest endpoint."""
-    documents_ingested: int
-    titles: list[str]
+    status: str
+    message: str
 
 
 @router.post("/ingest", response_model=IngestResponse)
-async def ingest(
-    request: IngestRequest,
-    session: AsyncSession = Depends(get_session),
-) -> IngestResponse:
+async def ingest(request: IngestRequest) -> IngestResponse:
     """
-    Ingest a file or directory into the knowledge base.
+    Enqueue a file or directory for background ingestion.
+
+    The actual ingestion happens in the ARQ worker. This endpoint
+    returns immediately so the caller doesn't wait for embedding API calls.
 
     Example:
         POST /api/ingest
         {"path": "/app/sample_data/postmortems"}
+    """
+    from arq.connections import create_pool
+
+    target = Path(request.path)
+    if not target.exists():
+        raise ValueError(f"Path not found: {target}")
+
+    pool = await create_pool(_parse_redis_url(settings.REDIS_URL))
+
+    if target.is_dir():
+        await pool.enqueue_job("ingest_directory_task", str(target))
+        return IngestResponse(status="queued", message=f"Directory ingestion queued: {target}")
+    else:
+        await pool.enqueue_job("ingest_file_task", str(target))
+        return IngestResponse(status="queued", message=f"File ingestion queued: {target}")
+
+
+@router.post("/ingest/sync")
+async def ingest_sync(
+    request: IngestRequest,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """
+    Synchronous ingestion — waits for completion. Useful for testing
+    and small files. For large batches, use /api/ingest (async).
     """
     target = Path(request.path)
 
@@ -54,10 +81,10 @@ async def ingest(
     else:
         raise ValueError(f"Path not found: {target}")
 
-    return IngestResponse(
-        documents_ingested=len(docs),
-        titles=[doc.title for doc in docs],
-    )
+    return {
+        "documents_ingested": len(docs),
+        "titles": [doc.title for doc in docs],
+    }
 
 
 class SearchRequest(BaseModel):

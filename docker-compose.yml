@@ -36,9 +36,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    # ARQ worker — will be wired up in Phase 7. For now, just sleeps.
-    command: >
-      python -c "import time; print('Worker ready (no tasks registered yet)'); time.sleep(999999)"
+    volumes:
+      - ./src:/app/src
+      - ./sample_data:/app/sample_data
+    command: arq src.tasks.worker.WorkerSettings
 
   postgres:
     image: postgres:16-alpine

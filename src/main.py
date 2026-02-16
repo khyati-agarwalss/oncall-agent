@@ -14,6 +14,7 @@ from typing import AsyncGenerator
 
 from fastapi import FastAPI
 
+from src.api.router import router as api_router
 from src.config import settings
 
 
@@ -31,6 +32,9 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+# Register API routes
+app.include_router(api_router)
 
 
 @app.get("/health")

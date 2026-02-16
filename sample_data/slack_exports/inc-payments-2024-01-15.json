@@ -1,0 +1,14 @@
+[
+  {"user": "U_ALICE", "text": "🚨 payments-api 5xx rate just spiked above 5%, checking now", "ts": "1705312980"},
+  {"user": "U_ALICE", "text": "All pods are running, no restarts. Checking DB connections.", "ts": "1705313100"},
+  {"user": "U_ALICE", "text": "Connection pool is maxed out: 50/50 active connections. Something is holding connections.", "ts": "1705313400"},
+  {"user": "U_BOB", "text": "I see v2.34.1 was deployed 10 minutes ago. Could be related?", "ts": "1705313520"},
+  {"user": "U_ALICE", "text": "Good catch. Let me check what queries changed in that deploy.", "ts": "1705313580"},
+  {"user": "U_ALICE", "text": "Found it! The new invoice summary query is doing a full table scan on invoices (4.2M rows). Each query takes 8-12 seconds and holds a DB connection the entire time.", "ts": "1705313820"},
+  {"user": "U_BOB", "text": "Rolling back to v2.33.0 now: `kubectl rollout undo deployment/payments-api -n production`", "ts": "1705314000"},
+  {"user": "U_BOB", "text": "Rollback initiated. Watching connection pool in Grafana.", "ts": "1705314060"},
+  {"user": "U_ALICE", "text": "Connections dropping: 50 → 38 → 22. Error rate coming down too.", "ts": "1705314300"},
+  {"user": "U_BOB", "text": "All green now. 5xx rate back to 0.1%. Connection pool at 12/50. Marking incident resolved.", "ts": "1705314600"},
+  {"user": "U_ALICE", "text": "Post-incident: we need a composite index on invoices(customer_id, status, created_at). I'll add it and re-deploy v2.34.1 tomorrow.", "ts": "1705314900"},
+  {"user": "U_BOB", "text": "Agreed. Also adding connection pool utilization alerting. We should have caught this at 80%, not 100%.", "ts": "1705315020"}
+]

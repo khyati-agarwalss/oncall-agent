@@ -32,9 +32,7 @@ class TestBuildPineconeFilter:
         """Explicitly passing None should behave like not passing the arg."""
         assert build_pinecone_filter(doc_type=None, service=None) is None
 
-    def test_empty_string_treated_as_filter(self) -> None:
-        """Empty string is truthy enough to become a filter (user's intent)."""
-        # This is edge-case behavior — empty strings pass the `if` check
-        # In practice the API layer validates inputs before they reach here
+    def test_empty_string_ignored(self) -> None:
+        """Empty strings are falsy in Python, so they're treated like None."""
         result = build_pinecone_filter(doc_type="")
-        assert result is None  # empty string is falsy in Python
+        assert result is None

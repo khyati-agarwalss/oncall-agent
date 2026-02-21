@@ -175,8 +175,7 @@ class TestAgentOrchestrator:
             channel_id="C_TEST",
         )
 
-        # Retrieval should have been called 3 times:
+        # Retrieval should have been called 2 times:
         # 1 for the original sub-query + 1 follow-up = 2 retrieval calls
-        # But each gets a reasoning call too, so 2 reasoning calls
         assert mock_retrieval.search.call_count == 2
         assert "Redis failover" in result.reasoning_trace[1]

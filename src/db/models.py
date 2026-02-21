@@ -15,7 +15,7 @@ Three tables:
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Integer, Text
 from sqlalchemy.dialects.postgresql import JSON, UUID
@@ -53,7 +53,7 @@ class Document(Base):
     raw_content: Mapped[str] = mapped_column(Text, nullable=False)
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
     ingested_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow
+        DateTime, default=lambda: datetime.now(UTC)
     )
     chunk_count: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -121,5 +121,5 @@ class QueryLog(Base):
     total_tokens: Mapped[int] = mapped_column(Integer, default=0)
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow
+        DateTime, default=lambda: datetime.now(UTC)
     )

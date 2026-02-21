@@ -52,7 +52,7 @@ def _strip_mention(text: str) -> str:
     Slack sends mentions as <@U12345BOT_ID>, which we need to strip
     to get the actual question.
     """
-    return re.sub(r"<@[A-Z0-9]+>\s*", "", text).strip()
+    return re.sub(r"<@[A-Za-z0-9]+>\s*", "", text).strip()
 
 
 @slack_app.event("app_mention")
@@ -72,8 +72,12 @@ async def handle_mention(event: dict, say: callable, client: object) -> None:
     user_id = event["user"]
     start_time = time.monotonic()
 
-    # Rate limit: ignore rapid duplicate mentions from the same user
+    # Rate limit: debounce rapid duplicate mentions from the same user
     if is_rate_limited(user_id):
+        await say(
+            text="Please wait a moment before asking another question.",
+            thread_ts=thread_ts,
+        )
         return
 
     logger.info("query_received", user_id=user_id, channel=channel, question=question[:100])
@@ -155,9 +159,12 @@ async def handle_mention(event: dict, say: callable, client: object) -> None:
         QUERIES_TOTAL.labels(status="error").inc()
         logger.error("query_failed", user_id=user_id, error=str(e), exc_info=True)
         # Update thinking message with error — user always gets a response
-        await client.chat_update(  # type: ignore[union-attr]
-            channel=channel,
-            ts=thinking["ts"],
-            text=f"Error: {e}",
-            blocks=format_error_message(str(e)),
-        )
+        try:
+            await client.chat_update(  # type: ignore[union-attr]
+                channel=channel,
+                ts=thinking["ts"],
+                text=f"Error: {e}",
+                blocks=format_error_message(str(e)),
+            )
+        except Exception as update_err:
+            logger.error("failed_to_update_error_message", error=str(update_err))

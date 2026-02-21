@@ -11,8 +11,10 @@ This is the "glue" layer. Each step is handled by a specialist module:
 - This file coordinates them and handles persistence
 """
 
-import uuid
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 from pinecone import Pinecone
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -87,6 +89,11 @@ async def ingest_file(file_path: Path, session: AsyncSession) -> Document:
         chunk_models.append(chunk_model)
         session.add(chunk_model)
 
+    # Flush Postgres BEFORE Pinecone upsert. This ensures DB rows exist
+    # before vectors reference them. If Postgres fails here, no orphaned
+    # vectors are created in Pinecone.
+    await session.flush()
+
     # --- Step 5: Upsert to Pinecone ---
     vectors = []
     for chunk, chunk_model, embedding in zip(chunks, chunk_models, embeddings):
@@ -105,7 +112,11 @@ async def ingest_file(file_path: Path, session: AsyncSession) -> Document:
     # Upsert in batches (Pinecone recommends ≤100 vectors per call)
     for i in range(0, len(vectors), _PINECONE_BATCH):
         batch = vectors[i : i + _PINECONE_BATCH]
-        _index.upsert(vectors=batch)
+        try:
+            _index.upsert(vectors=batch)
+        except Exception:
+            logger.error(f"Pinecone upsert failed for batch starting at {i}", exc_info=True)
+            raise
 
     return doc
 

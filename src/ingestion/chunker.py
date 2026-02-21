@@ -119,7 +119,7 @@ def chunk_text(
             current_tokens = count_tokens(current_text)
         else:
             current_text += (" " if current_text else "") + segment
-            current_tokens += seg_tokens
+            current_tokens = count_tokens(current_text)
 
     # Don't forget the last chunk
     if current_text.strip():

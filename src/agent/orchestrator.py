@@ -53,7 +53,7 @@ WHY THIS IS "AGENTIC" (not just RAG):
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -319,6 +319,7 @@ class AgentOrchestrator:
             latency_ms=latency_ms,
         )
         self.session.add(log)
+        await self.session.flush()
 
 
 @dataclass

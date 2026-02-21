@@ -56,7 +56,10 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
     meta = dict(post.metadata)
     title = meta.pop("title", file_path.stem.replace("-", " ").title())
     doc_type_str = meta.pop("type", "wiki").lower()
-    doc_type = DocType(doc_type_str) if doc_type_str in DocType.__members__.values() else DocType.WIKI
+    try:
+        doc_type = DocType(doc_type_str)
+    except ValueError:
+        doc_type = DocType.WIKI
 
     return ParsedDocument(
         title=title,
